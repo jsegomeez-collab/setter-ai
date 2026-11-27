@@ -172,6 +172,15 @@ export const updateStep = (flow: Flow, updated: FlowStep): Flow => mapStep(flow,
 /** Posiciones completas (las guardadas y, para el resto, las automáticas): al mover o añadir no salta nada. */
 const fullLayout = (flow: Flow): Record<string, Position> => ({ ...autoLayout(flow), ...(flow.layout ?? {}) });
 
+/** Id de la caja del disparador (Fase 9). No es un paso ni se guarda: lleva «#», que los ids de los pasos no admiten. */
+export const TRIGGER_ID = '#disparador';
+
+/** La caja del disparador va una columna a la izquierda del primer paso, a su altura. */
+export function triggerPosition(flow: Flow): Position {
+  const start = fullLayout(flow)[flow.startNodeId] ?? { x: 0, y: 0 };
+  return { x: start.x - COLUMN_WIDTH, y: start.y };
+}
+
 export const moveStep = (flow: Flow, id: string, position: Position): Flow => ({ ...flow, layout: { ...fullLayout(flow), [id]: position } });
 
 /** Tamaño aproximado de una caja del lienzo (con margen) y cuánto se baja cada vez buscando hueco. */

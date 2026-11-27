@@ -2,9 +2,10 @@ import '@xyflow/react/dist/style.css';
 import { Background, Controls, MarkerType, Panel, ReactFlow, ReactFlowProvider, applyNodeChanges, useReactFlow, type Connection, type DefaultEdgeOptions, type Edge, type EdgeChange, type NodeChange } from '@xyflow/react';
 import { Plus, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { addStep, connect, disconnect, freeSpot, moveStep, toCanvas } from './graph';
+import { addStep, connect, disconnect, freeSpot, moveStep, toCanvas, TRIGGER_ID, triggerPosition } from './graph';
 import { GROUP_LABEL, STEP_META, STEP_TYPES_BY_GROUP, type StepGroup } from './steps-meta';
 import { StepNode, type StepNodeType } from './StepNode';
+import { TriggerNode, type TriggerNodeType } from './TriggerNode';
 import { MAX_STEPS, type Flow, type StepType } from './types';
 
 /** Lienzo tipo ManyChat (React Flow): cajas que se arrastran y flechas entre la salida de una y la entrada de otra. */
@@ -18,7 +19,8 @@ type Props = {
   flowName?: (id: string) => string | undefined;
 };
 
-const NODE_TYPES = { step: StepNode };
+const NODE_TYPES = { step: StepNode, trigger: TriggerNode };
+type CanvasBox = StepNodeType | TriggerNodeType;
 const EDGE_OPTIONS: DefaultEdgeOptions = {
   type: 'smoothstep',
   markerEnd: { type: MarkerType.ArrowClosed, color: '#97979e' },
@@ -30,7 +32,13 @@ const EDGE_OPTIONS: DefaultEdgeOptions = {
 };
 const GROUPS: readonly StepGroup[] = ['send', 'do', 'condition'];
 const NODE_HALF = { x: 125, y: 70 };
-const START_VIEWPORT = { x: 30, y: 80, zoom: 0.8 };
+const START_ZOOM = 0.8;
+const START_MARGIN = { x: 30, y: 80 };
+/** Al abrir: la caja del disparador (y detrás el primer paso) arriba a la izquierda y legible. */
+const startViewport = (flow: Flow) => {
+  const trigger = triggerPosition(flow);
+  return { x: START_MARGIN.x - trigger.x * START_ZOOM, y: START_MARGIN.y - trigger.y * START_ZOOM, zoom: START_ZOOM };
+};
 
 export function FlowCanvas(props: Props) {
   return (
@@ -42,15 +50,28 @@ export function FlowCanvas(props: Props) {
 
 function Canvas({ flow, selected, onSelect, onChange, flowName }: Props) {
   const canvas = useMemo(() => toCanvas(flow), [flow]);
-  const [nodes, setNodes] = useState<StepNodeType[]>([]);
+  const [nodes, setNodes] = useState<CanvasBox[]>([]);
+  const [viewport] = useState(() => startViewport(flow));
   const [menuOpen, setMenuOpen] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
   const { screenToFlowPosition } = useReactFlow();
 
   // Las cajas se copian a un estado local para que arrastrar sea fluido; al soltar se guarda la posición en el flujo.
   useEffect(() => {
-    setNodes(canvas.nodes.map((n) => ({ id: n.id, type: 'step', position: n.position, data: { step: n.step, isStart: n.isStart, flowName }, selected: n.id === selected })));
-  }, [canvas, selected, flowName]);
+    // Fase 9: la caja del disparador va delante, fija (no se arrastra ni se borra) y marcada si se ven los ajustes.
+    const trigger: TriggerNodeType = {
+      id: TRIGGER_ID,
+      type: 'trigger',
+      position: triggerPosition(flow),
+      data: { trigger: flow.trigger },
+      draggable: false,
+      deletable: false,
+      connectable: false,
+      selected: selected === null,
+    };
+    const steps: StepNodeType[] = canvas.nodes.map((n) => ({ id: n.id, type: 'step', position: n.position, data: { step: n.step, isStart: n.isStart, flowName }, selected: n.id === selected }));
+    setNodes([trigger, ...steps]);
+  }, [canvas, selected, flowName, flow]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -59,7 +80,13 @@ function Canvas({ flow, selected, onSelect, onChange, flowName }: Props) {
     return () => window.removeEventListener('keydown', close);
   }, [menuOpen]);
 
-  const edges: Edge[] = useMemo(() => canvas.edges.map((e) => ({ ...e, selectable: true })), [canvas]);
+  const edges: Edge[] = useMemo(
+    () => [
+      { id: `${TRIGGER_ID}:start`, source: TRIGGER_ID, target: flow.startNodeId, selectable: false, deletable: false },
+      ...canvas.edges.map((e) => ({ ...e, selectable: true })),
+    ],
+    [canvas, flow.startNodeId],
+  );
 
   const add = (type: StepType) => {
     const box = wrapper.current?.getBoundingClientRect();
@@ -72,7 +99,8 @@ function Canvas({ flow, selected, onSelect, onChange, flowName }: Props) {
   const full = flow.nodes.length >= MAX_STEPS;
 
   const onEdgesChange = (changes: EdgeChange[]) => {
-    const removed = changes.filter((change) => change.type === 'remove');
+    // La flecha del disparador no se borra (no es una salida de ningún paso).
+    const removed = changes.filter((change) => change.type === 'remove').filter((change) => !change.id.startsWith(TRIGGER_ID));
     if (removed.length === 0) return;
     onChange(
       removed.reduce((current, change) => {
@@ -94,15 +122,16 @@ function Canvas({ flow, selected, onSelect, onChange, flowName }: Props) {
         nodeTypes={NODE_TYPES}
         defaultEdgeOptions={EDGE_OPTIONS}
         colorMode="dark"
-        // Al abrir: arriba a la izquierda (el primer mensaje siempre a la vista) y legible; el resto, arrastrando
-        // el lienzo o con el botón de "ver todo" de abajo.
-        defaultViewport={START_VIEWPORT}
+        // Al abrir: arriba a la izquierda (disparador y primer paso siempre a la vista) y legible; el resto,
+        // arrastrando el lienzo o con el botón de "ver todo" de abajo.
+        defaultViewport={viewport}
         fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
         minZoom={0.2}
         style={{ background: '#0d0d0f' }}
-        onNodesChange={(changes: NodeChange<StepNodeType>[]) => setNodes((current) => applyNodeChanges(changes, current))}
-        onNodeDragStop={(_, node) => onChange(moveStep(flow, node.id, { x: Math.round(node.position.x), y: Math.round(node.position.y) }))}
-        onNodeClick={(_, node) => onSelect(node.id)}
+        onNodesChange={(changes: NodeChange<CanvasBox>[]) => setNodes((current) => applyNodeChanges(changes, current))}
+        onNodeDragStop={(_, node) => node.id !== TRIGGER_ID && onChange(moveStep(flow, node.id, { x: Math.round(node.position.x), y: Math.round(node.position.y) }))}
+        // Pulsar el disparador abre los ajustes del flujo (lo mismo que pulsar el fondo).
+        onNodeClick={(_, node) => onSelect(node.id === TRIGGER_ID ? null : node.id)}
         onPaneClick={() => onSelect(null)}
         onConnect={onConnect}
         onEdgesChange={onEdgesChange}

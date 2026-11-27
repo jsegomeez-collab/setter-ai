@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addStep, autoLayout, canBeStart, commentDmId, connect, disconnect, freeSpot, liveWarnings, missingConnections, outputsOf, removeStep, setStart, toCanvas } from './graph';
+import { addStep, autoLayout, canBeStart, commentDmId, connect, disconnect, freeSpot, liveWarnings, missingConnections, outputsOf, removeStep, setStart, TRIGGER_ID, toCanvas, triggerPosition } from './graph';
 import type { Flow } from './types';
 
 /** Lienzo del constructor (Fase 6.5b): pasar un flujo a cajas y flechas y editarlo sin mutar nada. */
@@ -189,5 +189,19 @@ describe('espera antes del DM al comentario', () => {
     expect(liveWarnings(toGate).join(' ')).toContain('«Esperar» que lleve a él');
     const sendsAfter: Flow = { ...waitFirst, nodes: waitFirst.nodes.map((s) => (s.id === 'start' && s.type === 'message' ? { ...s, next: 'ok' } : s)) };
     expect(liveWarnings(sendsAfter).join(' ')).toContain('Meta no lo permite');
+  });
+});
+
+/** Fase 9: la caja del disparador en el lienzo, siempre a la izquierda del primer paso. */
+describe('caja del disparador', () => {
+  it('va una columna a la izquierda del primer paso, a su altura (posición guardada o automática)', () => {
+    expect(triggerPosition(flow)).toEqual({ x: -310, y: 0 });
+    expect(triggerPosition({ ...flow, layout: { start: { x: 500, y: 120 } } })).toEqual({ x: 190, y: 120 });
+  });
+
+  it('su id no choca con los pasos (un paso no puede llamarse así) y no se guarda en el flujo', () => {
+    expect(/^[A-Za-z0-9_-]{1,32}$/.test(TRIGGER_ID)).toBe(false);
+    expect(flow.nodes.some((s) => s.id === TRIGGER_ID)).toBe(false);
+    expect(toCanvas(flow).nodes.map((n) => n.id)).not.toContain(TRIGGER_ID);
   });
 });
