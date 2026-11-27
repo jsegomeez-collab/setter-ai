@@ -235,15 +235,17 @@ function autoTargets(step: FlowStep): string[] {
 
 /**
  * Avisos en vivo (Fase 7.3b): lo que el servidor rechazaría, dicho antes de guardar. Salidas sin conectar y, en los
- * flujos por comentario, las reglas de Meta: el primer paso es un mensaje (el DM al comentario) con botones (no
- * respuestas rápidas) y tras él nada se envía solo hasta que la persona responda.
+ * flujos por comentario, las reglas de Meta: el primer paso es un mensaje (el DM al comentario), o una «Esperar» que
+ * lleve a él (Fase 9), con botones (no respuestas rápidas) y tras él nada se envía solo hasta que la persona responda.
  */
 export function liveWarnings(flow: Flow): string[] {
   const warnings = missingConnections(flow);
   if (flow.trigger.type !== 'comment') return warnings;
   const byId = new Map(flow.nodes.map((step) => [step.id, step]));
-  const start = byId.get(flow.startNodeId);
-  if (start?.type !== 'message') return [...warnings, 'En un flujo por comentario, el primer paso tiene que ser un mensaje (es el DM al comentario).'];
+  const start = byId.get(commentDmId(flow) ?? '');
+  if (start?.type !== 'message') {
+    return [...warnings, 'En un flujo por comentario, el primer paso tiene que ser un mensaje (es el DM al comentario) o una «Esperar» que lleve a él.'];
+  }
   if ((start.quickReplies ?? []).length > 0) warnings.push('El DM al comentario no puede llevar respuestas rápidas: usa botones.');
   const seen = new Set<string>();
   const queue = autoTargets(start);
@@ -260,9 +262,24 @@ export function liveWarnings(flow: Flow): string[] {
   return warnings;
 }
 
-/** Elige el primer paso. En los flujos por comentario tiene que ser un mensaje (el DM al comentario). */
+/**
+ * El DM al comentario (Fase 9, igual que commentDm en el servidor): el primer paso si es un mensaje, o el mensaje
+ * al que lleva una «Esperar» inicial. null si no hay.
+ */
+export function commentDmId(flow: Flow): string | null {
+  const byId = new Map(flow.nodes.map((step) => [step.id, step]));
+  const start = byId.get(flow.startNodeId);
+  if (start?.type === 'message') return start.id;
+  if (start?.type !== 'delay') return null;
+  return byId.get(start.next)?.type === 'message' ? start.next : null;
+}
+
+/** En los flujos por comentario el primer paso es el DM (un mensaje) o una «Esperar» antes de él; en los demás, cualquiera. */
+export const canBeStart = (flow: Flow, step: FlowStep): boolean => flow.trigger.type !== 'comment' || step.type === 'message' || step.type === 'delay';
+
+/** Elige el primer paso (si puede serlo, ver canBeStart). */
 export function setStart(flow: Flow, id: string): Flow {
   const step = flow.nodes.find((s) => s.id === id);
-  if (!step || (flow.trigger.type === 'comment' && step.type !== 'message')) return flow;
+  if (!step || !canBeStart(flow, step)) return flow;
   return { ...flow, startNodeId: id };
 }

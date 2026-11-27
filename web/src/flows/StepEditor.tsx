@@ -1,6 +1,6 @@
 import { Flag, Trash2, X } from 'lucide-react';
 import { ConditionEditor } from './ConditionEditor';
-import { removeStep, setStart, updateStep } from './graph';
+import { canBeStart, removeStep, setStart, updateStep } from './graph';
 import { CarouselEditor, MessageEditor } from './MessageEditors';
 import { SimpleEditor } from './SimpleEditors';
 import { GROUP_LABEL, STEP_META } from './steps-meta';
@@ -15,8 +15,8 @@ export function StepEditor({ flow, step, flows, onChange, onClose }: Props) {
   const meta = STEP_META[step.type];
   const Icon = meta.icon;
   const update = (next: FlowStep) => onChange(updateStep(flow, next));
-  // En los flujos por comentario el primer paso tiene que ser un mensaje (el DM al comentario).
-  const canStart = !isStart && (flow.trigger.type !== 'comment' || step.type === 'message');
+  // En los flujos por comentario el primer paso es el DM al comentario (un mensaje) o una «Esperar» antes de él.
+  const canStart = !isStart && canBeStart(flow, step);
   return (
     <div className="space-y-5">
       <div className="flex items-start justify-between gap-3">

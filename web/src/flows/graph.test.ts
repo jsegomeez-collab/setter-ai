@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addStep, autoLayout, connect, disconnect, freeSpot, liveWarnings, missingConnections, outputsOf, removeStep, setStart, toCanvas } from './graph';
+import { addStep, autoLayout, canBeStart, commentDmId, connect, disconnect, freeSpot, liveWarnings, missingConnections, outputsOf, removeStep, setStart, toCanvas } from './graph';
 import type { Flow } from './types';
 
 /** Lienzo del constructor (Fase 6.5b): pasar un flujo a cajas y flechas y editarlo sin mutar nada. */
@@ -99,7 +99,7 @@ describe('editar', () => {
     expect(removeStep(flow, 'start')).toBe(flow);
   });
 
-  it('cambiar el primer paso: en comentarios solo a un mensaje; en las demás formas de empezar, a cualquiera', () => {
+  it('cambiar el primer paso: en comentarios solo a un mensaje o una «Esperar»; en las demás formas de empezar, a cualquiera', () => {
     expect(setStart(flow, 'ok').startNodeId).toBe('ok');
     expect(setStart(flow, 'gate')).toBe(flow);
     expect(setStart({ ...flow, trigger: { type: 'dm_keyword', keywords: ['guia'], exact: false } }, 'gate').startNodeId).toBe('gate');
@@ -163,5 +163,31 @@ describe('pasos nuevos', () => {
   it('añadir cualquier paso nuevo lo crea con sus valores iniciales', () => {
     const { flow: added, id } = addStep(rich, 'condition', { x: 0, y: 0 });
     expect(added.nodes.find((s) => s.id === id)).toMatchObject({ type: 'condition', ifTrue: '', ifFalse: '' });
+  });
+});
+
+/** Fase 9: en los flujos por comentario se puede esperar (p. ej. 1 minuto) antes del DM. */
+describe('espera antes del DM al comentario', () => {
+  const waitFirst: Flow = { ...flow, startNodeId: 'w1', nodes: [{ id: 'w1', type: 'delay', seconds: 60, next: 'start' }, ...flow.nodes] };
+
+  it('commentDmId: el primer paso si es un mensaje, o el mensaje tras una «Esperar» inicial', () => {
+    expect(commentDmId(flow)).toBe('start');
+    expect(commentDmId(waitFirst)).toBe('start');
+    expect(commentDmId({ ...waitFirst, nodes: waitFirst.nodes.map((s) => (s.id === 'w1' && s.type === 'delay' ? { ...s, next: 'gate' } : s)) })).toBeNull();
+    expect(commentDmId({ ...flow, startNodeId: 'gate' })).toBeNull();
+  });
+
+  it('en comentarios, «Esperar» también puede ser el primer paso (las condiciones no)', () => {
+    expect(canBeStart(flow, flow.nodes.find((s) => s.id === 'wait')!)).toBe(true);
+    expect(canBeStart(flow, flow.nodes.find((s) => s.id === 'gate')!)).toBe(false);
+    expect(setStart(flow, 'wait').startNodeId).toBe('wait');
+  });
+
+  it('avisos en vivo: «Esperar 1 min» → mensaje está bien; las reglas del DM se aplican al mensaje de detrás', () => {
+    expect(liveWarnings(waitFirst)).toEqual([]);
+    const toGate: Flow = { ...waitFirst, nodes: waitFirst.nodes.map((s) => (s.id === 'w1' && s.type === 'delay' ? { ...s, next: 'gate' } : s)) };
+    expect(liveWarnings(toGate).join(' ')).toContain('«Esperar» que lleve a él');
+    const sendsAfter: Flow = { ...waitFirst, nodes: waitFirst.nodes.map((s) => (s.id === 'start' && s.type === 'message' ? { ...s, next: 'ok' } : s)) };
+    expect(liveWarnings(sendsAfter).join(' ')).toContain('Meta no lo permite');
   });
 });

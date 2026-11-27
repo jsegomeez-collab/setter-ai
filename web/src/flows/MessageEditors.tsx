@@ -1,5 +1,6 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { ButtonsEditor, Field, NextTarget, Target } from './fields';
+import { commentDmId } from './graph';
 import { CarouselPreview, DmPreview } from './Preview';
 import { MAX_CARD_TEXT, MAX_CARDS, MAX_PLAIN_TEXT, MAX_QUICK_REPLIES, MAX_QUICK_REPLY_TITLE, MAX_TEMPLATE_TEXT, type Card, type Flow, type FlowStep } from './types';
 
@@ -17,7 +18,8 @@ export function MessageEditor({ flow, step, isStart, onChange, update }: Props<'
   const quickReplies = step.quickReplies ?? [];
   const mode = quickReplies.length > 0 ? 'quick' : 'buttons';
   const limit = step.buttons.length > 0 ? MAX_TEMPLATE_TEXT : MAX_PLAIN_TEXT;
-  const commentStart = isStart && flow.trigger.type === 'comment';
+  // El DM al comentario: el primer paso o, si el flujo empieza con una «Esperar», el mensaje que va detrás (Fase 9).
+  const commentStart = flow.trigger.type === 'comment' && (isStart || commentDmId(flow) === step.id);
   const setReply = (index: number, title: string) => update({ ...step, quickReplies: quickReplies.map((r, i) => (i === index ? { ...r, title } : r)) });
   return (
     <>
