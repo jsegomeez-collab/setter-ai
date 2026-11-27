@@ -13,6 +13,8 @@ export interface JobPayload {
   readonly recipientId: string;
   readonly dedupKey: string;
   readonly depth: number;
+  /** Espera antes del DM al comentario (Fase 9): el DM sale como respuesta privada a este comentario. */
+  readonly commentId?: string;
 }
 
 export interface SchedulerOptions {
@@ -26,7 +28,7 @@ export interface SchedulerOptions {
 
 function isPayload(value: unknown): value is JobPayload {
   const v = value as Partial<JobPayload> | null;
-  return !!v && typeof v.flowId === 'string' && typeof v.nodeId === 'string' && typeof v.recipientId === 'string' && typeof v.dedupKey === 'string';
+  return !!v && typeof v.flowId === 'string' && typeof v.nodeId === 'string' && typeof v.recipientId === 'string' && typeof v.dedupKey === 'string' && (v.commentId === undefined || typeof v.commentId === 'string');
 }
 
 export class Scheduler {

@@ -391,6 +391,26 @@ Jose: "mejora mucho más el visual de la app… mucho más intuitiva y muchísim
 - [x] **8.8 Setter y Métricas:** estado del setter grande con icono y color; ranking de reels con portada.
 - [x] **8.9 Comprobado 2026-10-21:** 670 pruebas, `audit.ts` 0 problemas en 18 pantallas, capturas en ordenador y móvil (`.playwright-mcp/shots/v8c-*`), desplegado (36ed420 + 9e2540b). En producción: portadas 50/50 reels recientes y 34/34 en "Por reel" (los carruseles salían sin portada → arreglado con su media_url), Instagram sirve la imagen sin pedir de qué web viene (200, JPEG), sin errores. **Sin comprobar:** fotos de perfil reales (llegan con el próximo DM de cada persona) y verlo pintado en el Chrome de Jose (la pestaña que manejo está oculta). **Mejora apuntada:** cada portada pesa ~336 KB (Meta la da a tamaño completo).
 
+### Fase 9 — Disparador en el lienzo + espera antes del DM ⏳ (pedida y aprobada por Jose 2026-11-27)
+
+Jose: "justo antes de que dispare el mensaje, poder meterle un wait de 1 minuto… dentro del flujo no aparece el trigger". Es un flujo **por comentario**. Eligió la **opción A** (caja del disparador en el lienzo + paso "Esperar" delante del DM). Descartadas: B (un ajuste "esperar antes del DM" escondido en los ajustes: no enseña el disparador) y una pausa dentro de la cola (frena los DMs de los demás y se pierde si el servidor se reinicia). Mi decisión: la respuesta pública y el plan B salen tras el DM, como hoy (o sea, también esperan).
+
+**Diseño aprobado:**
+```
+[⚡ Disparador · Comentario en 3 reels] → [⏱ Esperar 1 min] → [✉ Mensaje (DM al comentario)] → ...
+```
+- **Caja "Disparador"** en todos los flujos, siempre a la izquierda del primer paso, con flecha hacia él. Al pulsarla se abren los ajustes del flujo. No se borra, ni se mueve, ni se desconecta.
+- **Regla nueva (flujos por comentario):** el primer paso puede ser un **mensaje** (como hoy) o **una sola "Esperar" que lleve a un mensaje**. Ese mensaje = el DM al comentario, con las reglas de Meta de siempre (botones sí, respuestas rápidas no, nada se envía solo después). Espera: 1 s a 23 h (límite actual; Meta deja responder un comentario hasta 7 días).
+- **Por dentro:** al llegar el comentario, la espera se guarda en la base de datos **con el id del comentario**; al vencer, el DM sale como respuesta privada a ese comentario (+ respuesta pública si sale bien, plan B si falla). Si se desactiva el flujo durante la espera, no sale nada. "Una vez por persona" se cuenta al comentar.
+- **Fuera:** varias esperas seguidas o pasos de "Hacer" antes del DM.
+
+**Plan (en orden, TDD, lo hago yo solo sin agentes):**
+- [x] **9.1 Motor (servidor).** `src/flows/types.ts`: nueva `commentDm(flow): { wait?: delay; dm: message } | null` (el DM al comentario: el inicio si es mensaje, o el `next` de un inicio "Esperar"); la validación usa eso en vez de "el inicio es un mensaje". `src/flows/engine.ts`: `planCommentDm(...)` con lo que hoy hace `planComment` tras encontrar el inicio; si hay espera, `planComment` devuelve una acción `schedule` con `commentId` (clave `wait:<commentId>`). `schedule` y `JobPayload` (`src/scheduler.ts`) ganan `commentId?`; `Sender.schedule` lo guarda y `Sender.continueFlow` (`src/sender.ts`), si llega `commentId`, usa `planCommentDm`. Pruebas: motor, validación y emisor.
+- [ ] **9.2 Reglas en la web.** `web/src/flows/graph.ts`: `commentDmId(flow)`; `liveWarnings` y `setStart` aceptan "Esperar → mensaje" como inicio en los flujos por comentario; `StepEditor.tsx` enseña "Hacer primer paso" en "Esperar"; `MessageEditors.tsx` trata como "DM al comentario" al mensaje que va tras la espera. Revisar `simulate.ts`/`TestPanel.tsx`. Pruebas: `graph.test.ts`, `simulate.test.ts`.
+- [ ] **9.3 Caja "Disparador" en el lienzo.** `web/src/flows/TriggerNode.tsx` (nuevo, icono + `triggerSummary`); `graph.ts`: `TRIGGER_ID` y `triggerPosition(flow)` (una columna a la izquierda del primer paso); `FlowCanvas.tsx`: la caja y su flecha, sin arrastrar ni borrar; al pulsarla → ajustes del flujo. Pruebas en `graph.test.ts`.
+- [ ] **9.4 Comprobar y desplegar.** `npm test`, `npm run typecheck`, `npm run build`; ver el lienzo en local con Playwright (ordenador y móvil); fusionar `fase6` en `main`, push y comprobar que producción sirve el mismo `assets/*.js` que el build local.
+- [ ] **9.5 Pasada real (necesita a Jose):** en un flujo por comentario en modo prueba, poner "Esperar 1 min" delante del DM, comentar desde una cuenta de prueba y ver que el DM llega ~1 min después y la respuesta pública detrás.
+
 ---
 
 ## Reglas de Meta (verificadas en la doc oficial)

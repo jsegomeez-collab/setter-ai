@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { autoEdges, isSending, MAX_TEMPLATE_TEXT, nodeId, nodeSchema, tapEdges, type FlowNode } from './nodes.js';
+import { autoEdges, isSending, MAX_TEMPLATE_TEXT, nodeId, nodeSchema, tapEdges, type DelayNode, type FlowNode, type MessageNode } from './nodes.js';
 
 /**
  * Formato de un flujo: cómo empieza (disparador), respuestas públicas (solo comentarios) y una lista de pasos
@@ -15,7 +15,7 @@ import { autoEdges, isSending, MAX_TEMPLATE_TEXT, nodeId, nodeSchema, tapEdges, 
  */
 
 export { MAX_BUTTONS, MAX_DELAY_SECONDS, MAX_PLAIN_TEXT, MAX_TEMPLATE_TEXT, nodeSchema } from './nodes.js';
-export type { Button, Card, ConditionRule, FlowNode, MessageNode, QuickReply } from './nodes.js';
+export type { Button, Card, ConditionRule, DelayNode, FlowNode, MessageNode, QuickReply } from './nodes.js';
 
 const keywordList = z.array(z.string().trim().min(1).max(50)).max(30);
 
@@ -80,6 +80,19 @@ function findAutoSend(nodes: readonly FlowNode[], startId: string): FlowNode | n
   return null;
 }
 
+/**
+ * El DM al comentario (Fase 9): el primer paso si es un mensaje, o el mensaje al que lleva una "Esperar" inicial
+ * (p. ej. esperar 1 minuto antes de escribir). null si el inicio no es ninguna de las dos cosas.
+ */
+export function commentDm(flow: { readonly startNodeId: string; readonly nodes: readonly FlowNode[] }): { readonly wait?: DelayNode; readonly dm: MessageNode } | null {
+  const byId = new Map(flow.nodes.map((node) => [node.id, node]));
+  const start = byId.get(flow.startNodeId);
+  if (start?.type === 'message') return { dm: start };
+  if (start?.type !== 'delay') return null;
+  const dm = byId.get(start.next);
+  return dm?.type === 'message' ? { wait: start, dm } : null;
+}
+
 export const flowSchema = z
   .object({
     id: nodeId,
@@ -122,11 +135,12 @@ export const flowSchema = z
 
     if (flow.trigger.type === 'comment') {
       const start = flow.nodes.find((node) => node.id === flow.startNodeId);
-      if (start && start.type !== 'message') issue('El primer paso tiene que ser un mensaje (es el DM al comentario).');
-      if (start?.type === 'message' && start.quickReplies.length > 0) {
+      const entry = commentDm(flow);
+      if (start && !entry) issue('El primer paso tiene que ser un mensaje (es el DM al comentario) o una "Esperar" que lleve a ese mensaje.');
+      if (entry && entry.dm.quickReplies.length > 0) {
         issue('El DM al comentario no puede llevar respuestas rápidas: usa botones (es lo que Meta acepta en la respuesta al comentario).');
       }
-      const autoSend = start ? findAutoSend(flow.nodes, start.id) : null;
+      const autoSend = entry ? findAutoSend(flow.nodes, entry.dm.id) : null;
       if (autoSend) {
         issue(
           `Tras el DM al comentario, el paso ${autoSend.id} enviaría algo sin que la persona responda: Meta solo deja seguir escribiendo cuando la persona responde o pulsa un botón.`,

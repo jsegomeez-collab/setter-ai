@@ -156,6 +156,7 @@ export type QuickReply = z.infer<typeof quickReplySchema>;
 export type Card = z.infer<typeof cardSchema>;
 export type ConditionRule = z.infer<typeof conditionRuleSchema>;
 export type MessageNode = z.infer<typeof messageNodeSchema>;
+export type DelayNode = z.infer<typeof delayNodeSchema>;
 
 /** Pasos que mandan algo a la persona (o pueden hacerlo, como saltar a otro flujo). */
 const SENDING_TYPES = new Set<FlowNode['type']>(['message', 'carousel', 'media', 'react', 'setter_opener', 'goto']);

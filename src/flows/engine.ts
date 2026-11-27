@@ -1,6 +1,6 @@
 import type { InstagramEvent } from '../meta/parse.js';
 import type { Card } from './nodes.js';
-import { findNode, type Button, type Flow, type FlowNode, type QuickReply } from './types.js';
+import { commentDm, findNode, type Button, type Flow, type FlowNode, type MessageNode, type QuickReply } from './types.js';
 
 /**
  * Motor de flujos. Funciones puras: reciben eventos y flujos y devuelven acciones.
@@ -77,6 +77,8 @@ export type Action =
       readonly nodeId: string;
       readonly delaySeconds: number;
       readonly depth: number;
+      /** Espera antes del DM al comentario (Fase 9): al vencer, `nodeId` sale como respuesta privada a este comentario. */
+      readonly commentId?: string;
     };
 
 export interface Plan {
@@ -289,33 +291,47 @@ export function planComment(flows: readonly Flow[], event: CommentEvent, random:
   if (event.parentId) return none('Solo registro: es una respuesta a otro comentario.');
   const flow = findFlowForComment(flows, event);
   if (!flow) return none('Solo registro: ningún flujo activo coincide con este comentario.');
-  const start = findNode(flow, flow.startNodeId);
-  if (!start || start.type !== 'message') return none(`Flujo "${flow.name}" mal configurado: el inicio no es un mensaje.`);
+  const entry = commentDm(flow);
+  if (!entry) return none(`Flujo "${flow.name}" mal configurado: el inicio no es un mensaje.`);
+  const common = { onceKey: flow.oncePerUser ? onceKeyFor(flow, event) : undefined, flowId: flow.id };
+  if (entry.wait) {
+    // Fase 9: primero la espera; al vencer, el emisor pide planCommentDm con este comentario.
+    const wait: Action = {
+      type: 'schedule',
+      dedupKey: `wait:${event.commentId}`,
+      recipientId: event.fromId,
+      flowId: flow.id,
+      nodeId: entry.dm.id,
+      delaySeconds: entry.wait.seconds,
+      depth: 1,
+      commentId: event.commentId,
+    };
+    return { actions: [wait], note: `Flujo "${flow.name}": espera ${entry.wait.seconds} s y luego DM + respuesta pública.`, ...common };
+  }
+  return { actions: planCommentDm(flow, entry.dm, event.commentId, event.fromId, random), note: `Flujo "${flow.name}": respuesta pública + DM.`, ...common };
+}
 
+/** El DM al comentario (respuesta privada) + la respuesta pública si sale bien + el plan B si falla + lo que va detrás. */
+export function planCommentDm(flow: Flow, dm: MessageNode, commentId: string, recipientId: string, random: () => number = Math.random): Action[] {
   // Primero el DM; la respuesta pública solo si el DM salió bien (y la del plan B solo si falló).
-  const privateKey = `private:${event.commentId}`;
+  const privateKey = `private:${commentId}`;
   const failReply = pickOne(flow.dmFailedReplies, random);
   const actions: Action[] = [
     {
       type: 'private_reply',
       dedupKey: privateKey,
-      commentId: event.commentId,
-      message: toOutMessage(flow, start, event.fromId),
+      commentId,
+      message: toOutMessage(flow, dm, recipientId),
       ...(failReply ? { failReply } : {}),
     },
   ];
   const publicReply = pickOne(flow.publicReplies, random);
   if (publicReply) {
-    actions.push({ type: 'reply_comment', dedupKey: `reply:${event.commentId}`, commentId: event.commentId, text: publicReply, requires: privateKey });
+    actions.push({ type: 'reply_comment', dedupKey: `reply:${commentId}`, commentId, text: publicReply, requires: privateKey });
   }
   // Tras el DM solo pueden ir pasos que no envían (lo comprueba validateFlow): etiquetas, datos, avisos…
-  if (start.next) actions.push(...planNode(flow, start.next, event.fromId, privateKey, 1));
-  return {
-    actions,
-    note: `Flujo "${flow.name}": respuesta pública + DM.`,
-    onceKey: flow.oncePerUser ? onceKeyFor(flow, event) : undefined,
-    flowId: flow.id,
-  };
+  if (dm.next) actions.push(...planNode(flow, dm.next, recipientId, privateKey, 1));
+  return actions;
 }
 
 const sendNext = (flow: Flow, next: string | undefined, recipientId: string, dedupKey: string, depth: number): Action[] =>

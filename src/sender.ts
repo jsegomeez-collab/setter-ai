@@ -1,6 +1,6 @@
 import type { SendDelays, SendLimits } from './config.js';
-import { planAfterFollowCheck, planNode, encodePayload, type Action, type OutMessage } from './flows/engine.js';
-import type { Flow } from './flows/types.js';
+import { planAfterFollowCheck, planCommentDm, planNode, encodePayload, type Action, type OutMessage } from './flows/engine.js';
+import { findNode, type Flow } from './flows/types.js';
 import { runFlowStep } from './flows/steps.js';
 import { buttonUrl, trackedUrl, type LinkSigner } from './links.js';
 import { MetaApiError, type ApiMessage, type InstagramClient } from './meta/client.js';
@@ -155,7 +155,15 @@ export class Sender {
     const flow = await this.getFlow(payload.flowId);
     if (!flow) return { skipped: 'El flujo ya no existe' };
     if (!flow.enabled) return { skipped: 'El flujo está desactivado' };
-    const actions = planNode(flow, payload.nodeId, payload.recipientId, payload.dedupKey, payload.depth);
+    let actions: Action[];
+    if (payload.commentId) {
+      // Fase 9: terminó la espera antes del DM al comentario → respuesta privada a ese comentario.
+      const dm = findNode(flow, payload.nodeId);
+      if (dm?.type !== 'message') return { skipped: 'El DM al comentario ya no es un mensaje' };
+      actions = planCommentDm(flow, dm, payload.commentId, payload.recipientId);
+    } else {
+      actions = planNode(flow, payload.nodeId, payload.recipientId, payload.dedupKey, payload.depth);
+    }
     void this.enqueue(actions);
     return { next: actions.map((action) => action.dedupKey) };
   }
@@ -325,8 +333,8 @@ export class Sender {
 
   private async schedule(action: Extract<Action, { type: 'schedule' }>): Promise<unknown> {
     if (!this.options.schedule) throw new Error('No hay programador de pausas configurado');
-    const { flowId, nodeId, recipientId, dedupKey, depth, delaySeconds } = action;
-    const added = await this.options.schedule({ flowId, nodeId, recipientId, dedupKey, depth }, delaySeconds);
+    const { flowId, nodeId, recipientId, dedupKey, depth, delaySeconds, commentId } = action;
+    const added = await this.options.schedule({ flowId, nodeId, recipientId, dedupKey, depth, ...(commentId ? { commentId } : {}) }, delaySeconds);
     return { scheduled: added, delaySeconds, next: nodeId };
   }
 
