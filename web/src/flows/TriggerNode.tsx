@@ -5,7 +5,8 @@ import { TRIGGER_LABEL, triggerSummary, type Trigger } from './types';
 
 /**
  * Caja del disparador (Fase 9): cómo empieza el flujo, siempre a la izquierda del primer paso. No es un paso: no se
- * mueve ni se borra. Al pulsarla se abren los ajustes del flujo, que es donde se cambia.
+ * mueve ni se borra. Al pulsarla se abren los ajustes del flujo, que es donde se cambia. Su punto se arrastra hasta
+ * otro paso para que ese vaya primero (p. ej. una «Esperar» antes del DM).
  */
 
 export type TriggerNodeData = { trigger: Trigger };
@@ -33,7 +34,7 @@ export function TriggerNode({ data, selected }: NodeProps<TriggerNodeType>) {
         </div>
       </div>
       <p className="border-t border-white/[0.06] px-3 py-1.5 text-xs text-ash">Pulsa para cambiarlo</p>
-      <Handle type="source" position={Position.Right} isConnectable={false} className="!h-3 !w-3 !border-2 !border-g2 !bg-ember-400" />
+      <Handle type="source" position={Position.Right} title="Arrastra hasta un paso para que vaya primero" className="!h-3 !w-3 !border-2 !border-g2 !bg-ember-400" />
     </div>
   );
 }

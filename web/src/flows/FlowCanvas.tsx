@@ -2,7 +2,7 @@ import '@xyflow/react/dist/style.css';
 import { Background, Controls, MarkerType, Panel, ReactFlow, ReactFlowProvider, applyNodeChanges, useReactFlow, type Connection, type DefaultEdgeOptions, type Edge, type EdgeChange, type NodeChange } from '@xyflow/react';
 import { Plus, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { addStep, connect, disconnect, freeSpot, moveStep, toCanvas, TRIGGER_ID, triggerPosition } from './graph';
+import { addStep, connect, connectTrigger, disconnect, freeSpot, moveStep, toCanvas, TRIGGER_ID, triggerPosition } from './graph';
 import { GROUP_LABEL, STEP_META, STEP_TYPES_BY_GROUP, type StepGroup } from './steps-meta';
 import { StepNode, type StepNodeType } from './StepNode';
 import { TriggerNode, type TriggerNodeType } from './TriggerNode';
@@ -59,6 +59,7 @@ function Canvas({ flow, selected, onSelect, onChange, flowName }: Props) {
   // Las cajas se copian a un estado local para que arrastrar sea fluido; al soltar se guarda la posición en el flujo.
   useEffect(() => {
     // Fase 9: la caja del disparador va delante, fija (no se arrastra ni se borra) y marcada si se ven los ajustes.
+    // Su flecha sí se cambia: arrastrándola a otro paso, ese paso pasa a ser el primero (connectTrigger).
     const trigger: TriggerNodeType = {
       id: TRIGGER_ID,
       type: 'trigger',
@@ -66,7 +67,6 @@ function Canvas({ flow, selected, onSelect, onChange, flowName }: Props) {
       data: { trigger: flow.trigger },
       draggable: false,
       deletable: false,
-      connectable: false,
       selected: selected === null,
     };
     const steps: StepNodeType[] = canvas.nodes.map((n) => ({ id: n.id, type: 'step', position: n.position, data: { step: n.step, isStart: n.isStart, flowName }, selected: n.id === selected }));
@@ -111,6 +111,10 @@ function Canvas({ flow, selected, onSelect, onChange, flowName }: Props) {
   };
 
   const onConnect = ({ source, sourceHandle, target }: Connection) => {
+    if (source === TRIGGER_ID) {
+      if (target) onChange(connectTrigger(flow, target));
+      return;
+    }
     if (sourceHandle && target && source !== target) onChange(connect(flow, source, sourceHandle, target));
   };
 

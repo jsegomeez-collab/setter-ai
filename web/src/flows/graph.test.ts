@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addStep, autoLayout, canBeStart, commentDmId, connect, disconnect, freeSpot, liveWarnings, missingConnections, outputsOf, removeStep, setStart, TRIGGER_ID, toCanvas, triggerPosition } from './graph';
+import { addStep, autoLayout, canBeStart, commentDmId, connect, connectTrigger, disconnect, freeSpot, liveWarnings, missingConnections, outputsOf, removeStep, setStart, TRIGGER_ID, toCanvas, triggerPosition } from './graph';
 import type { Flow } from './types';
 
 /** Lienzo del constructor (Fase 6.5b): pasar un flujo a cajas y flechas y editarlo sin mutar nada. */
@@ -203,5 +203,34 @@ describe('caja del disparador', () => {
     expect(/^[A-Za-z0-9_-]{1,32}$/.test(TRIGGER_ID)).toBe(false);
     expect(flow.nodes.some((s) => s.id === TRIGGER_ID)).toBe(false);
     expect(toCanvas(flow).nodes.map((n) => n.id)).not.toContain(TRIGGER_ID);
+  });
+});
+
+/** Fase 9 (arreglo pedido por Jose): arrastrar desde el Disparador hasta un paso lo hace el primero. */
+describe('flecha del disparador', () => {
+  const withWait = (next: string): Flow => ({ ...flow, nodes: [...flow.nodes, { id: 'w1', type: 'delay', seconds: 60, next }] });
+
+  it('Disparador → «Esperar» nueva: la espera pasa a ser lo primero y se conecta sola con el mensaje de antes', () => {
+    const result = connectTrigger(withWait(''), 'w1');
+    expect(result.startNodeId).toBe('w1');
+    expect(result.nodes.find((s) => s.id === 'w1')).toMatchObject({ type: 'delay', next: 'start' });
+    expect(liveWarnings(result)).toEqual([]);
+  });
+
+  it('si la «Esperar» ya tenía «Después», se respeta', () => {
+    const result = connectTrigger(withWait('ok'), 'w1');
+    expect(result.startNodeId).toBe('w1');
+    expect(result.nodes.find((s) => s.id === 'w1')).toMatchObject({ next: 'ok' });
+  });
+
+  it('en comentarios no deja empezar por una condición; al mismo paso no cambia nada', () => {
+    expect(connectTrigger(flow, 'gate')).toBe(flow);
+    expect(connectTrigger(flow, 'start')).toBe(flow);
+    expect(connectTrigger(flow, 'nada')).toBe(flow);
+  });
+
+  it('en las demás formas de empezar, cualquier paso puede ir detrás del disparador', () => {
+    const dm: Flow = { ...flow, trigger: { type: 'dm_keyword', keywords: ['guia'], exact: false } };
+    expect(connectTrigger(dm, 'gate').startNodeId).toBe('gate');
   });
 });

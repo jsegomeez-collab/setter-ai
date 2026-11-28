@@ -286,6 +286,17 @@ export function commentDmId(flow: Flow): string | null {
 /** En los flujos por comentario el primer paso es el DM (un mensaje) o una «Esperar» antes de él; en los demás, cualquiera. */
 export const canBeStart = (flow: Flow, step: FlowStep): boolean => flow.trigger.type !== 'comment' || step.type === 'message' || step.type === 'delay';
 
+/**
+ * Arrastrar desde el Disparador hasta un paso: ese paso pasa a ser el primero (si puede serlo, ver canBeStart). Si es
+ * una «Esperar» sin «Después», se conecta sola con el primer paso de antes: Disparador → Esperar → lo que había.
+ */
+export function connectTrigger(flow: Flow, target: string): Flow {
+  const step = flow.nodes.find((s) => s.id === target);
+  if (!step || target === flow.startNodeId || !canBeStart(flow, step)) return flow;
+  const linked = step.type === 'delay' && !step.next ? connect(flow, target, 'next', flow.startNodeId) : flow;
+  return { ...linked, startNodeId: target };
+}
+
 /** Elige el primer paso (si puede serlo, ver canBeStart). */
 export function setStart(flow: Flow, id: string): Flow {
   const step = flow.nodes.find((s) => s.id === id);
